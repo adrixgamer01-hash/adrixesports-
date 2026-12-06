@@ -1,23 +1,49 @@
-create extension if not exists pgcrypto;
-create table if not exists public.profiles(id uuid primary key references auth.users(id) on delete cascade,email text unique not null,username text unique not null,role text not null default 'player' check(role in ('player','admin')),created_at timestamptz default now());
-create table if not exists public.tournaments(id uuid primary key default gen_random_uuid(),title text not null,description text,mode text not null default 'SQUAD',entry_fee numeric(10,2) not null default 0 check(entry_fee>=0),prize_pool text,map_name text default 'Bermuda',slots integer default 48,starts_at timestamptz,published boolean not null default false,created_by uuid references auth.users(id),created_at timestamptz default now());
-create table if not exists public.applications(id uuid primary key default gen_random_uuid(),tournament_id uuid not null references public.tournaments(id) on delete cascade,user_id uuid not null references auth.users(id) on delete cascade,squad_name text not null,payment_ref text,payment_status text not null default 'not_required' check(payment_status in ('not_required','submitted','verified','rejected')),status text not null default 'pending' check(status in ('pending','approved','rejected')),created_at timestamptz default now(),unique(tournament_id,user_id));
-create table if not exists public.results(id uuid primary key default gen_random_uuid(),user_id uuid not null references auth.users(id) on delete cascade,tournament_id uuid not null references public.tournaments(id) on delete cascade,kills integer not null default 0,placement integer not null check(placement between 1 and 12),points integer not null default 0,created_at timestamptz default now());
-create or replace function public.is_admin() returns boolean language sql stable security definer set search_path=public as $$ select exists(select 1 from public.profiles where id=auth.uid() and role='admin'); $$;
-create or replace function public.email_for_username(p_username text) returns text language sql stable security definer set search_path=public as $$ select email from public.profiles where lower(username)=lower(p_username) limit 1; $$;
-grant execute on function public.email_for_username(text) to anon, authenticated;
-create or replace function public.handle_new_user() returns trigger language plpgsql security definer set search_path=public as $$ begin insert into public.profiles(id,email,username) values(new.id,new.email,coalesce(new.raw_user_meta_data->>'username',split_part(new.email,'@',1))); return new; end; $$;
-drop trigger if exists on_auth_user_created on auth.users;
-create trigger on_auth_user_created after insert on auth.users for each row execute procedure public.handle_new_user();
-alter table public.profiles enable row level security;alter table public.tournaments enable row level security;alter table public.applications enable row level security;alter table public.results enable row level security;
-create policy "profiles readable" on public.profiles for select to authenticated using(true);
-create policy "profile self update" on public.profiles for update to authenticated using(id=auth.uid()) with check(id=auth.uid() and role='player');
-create policy "published tournaments public" on public.tournaments for select using(published=true or public.is_admin());
-create policy "admin manages tournaments" on public.tournaments for all to authenticated using(public.is_admin()) with check(public.is_admin());
-create policy "player sees own applications" on public.applications for select to authenticated using(user_id=auth.uid() or public.is_admin());
-create policy "player submits own application" on public.applications for insert to authenticated with check(user_id=auth.uid() and status='pending');
-create policy "admin reviews applications" on public.applications for update to authenticated using(public.is_admin()) with check(public.is_admin());
-create policy "results readable" on public.results for select using(true);
-create policy "admin manages results" on public.results for all to authenticated using(public.is_admin()) with check(public.is_admin());
--- After registering your own account, promote it using this SQL (replace the email):
--- update public.profiles set role='admin' where email='YOUR_ADMIN_EMAIL';
+drop policy if exists "profiles readable" on public.profiles;
+drop policy if exists "profile self update" on public.profiles;
+drop policy if exists "published tournaments public" on public.tournaments;
+drop policy if exists "admin manages tournaments" on public.tournaments;
+drop policy if exists "player sees own applications" on public.applications;
+drop policy if exists "player submits own application" on public.applications;
+drop policy if exists "admin reviews applications" on public.applications;
+drop policy if exists "results readable" on public.results;
+drop policy if exists "admin manages results" on public.results;
+
+create policy "profiles readable"
+on public.profiles for select to authenticated
+using (id = auth.uid() or public.is_admin());
+
+create policy "profile self update"
+on public.profiles for update to authenticated
+using (id = auth.uid())
+with check (id = auth.uid() and role = 'player');
+
+create policy "published tournaments public"
+on public.tournaments for select
+using (published = true or public.is_admin());
+
+create policy "admin manages tournaments"
+on public.tournaments for all to authenticated
+using (public.is_admin())
+with check (public.is_admin());
+
+create policy "player sees own applications"
+on public.applications for select to authenticated
+using (user_id = auth.uid() or public.is_admin());
+
+create policy "player submits own application"
+on public.applications for insert to authenticated
+with check (user_id = auth.uid() and status = 'pending');
+
+create policy "admin reviews applications"
+on public.applications for update to authenticated
+using (public.is_admin())
+with check (public.is_admin());
+
+create policy "results readable"
+on public.results for select
+using (true);
+
+create policy "admin manages results"
+on public.results for all to authenticated
+using (public.is_admin())
+with check (public.is_admin());
