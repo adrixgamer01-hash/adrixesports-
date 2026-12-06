@@ -5,6 +5,7 @@ import {
   getAuth,
   createUserWithEmailAndPassword,
   signInWithEmailAndPassword,
+  signInWithCustomToken,
   sendPasswordResetEmail,
   signOut,
   onAuthStateChanged
@@ -407,7 +408,7 @@ async function decision(id, status) {
     await setDoc(ref, {
       status,
       payment_status: status === "approved"
-        ? (current.payment_status === "submitted" ? "verified" : "not_required")
+        ? current.payment_status
         : "rejected",
       reviewed_at: serverTimestamp()
     }, { merge: true });
@@ -552,25 +553,41 @@ $("authForm").onsubmit = async e => {
 
     } else {
       const identity = $("loginIdentity").value.trim();
+      const password = $("loginPassword").value;
 
-      if (!identity.includes("@")) {
-        return note(
-          "authNotice",
-          "Username login will be enabled after secure backend setup. Please log in with your registered email for now."
-        );
+      if (!identity || !password) {
+        return note("authNotice", "Enter your username/email and password.");
       }
 
-      await signInWithEmailAndPassword(
-        auth,
-        identity,
-        $("loginPassword").value
-      );
+      if (identity.includes("@")) {
+        await signInWithEmailAndPassword(auth, identity, password);
+      } else {
+        const response = await fetch("/api/login", {
+          method: "POST",
+          headers: {
+            "Content-Type": "application/json"
+          },
+          body: JSON.stringify({
+            username: identity,
+            password
+          })
+        });
+
+        const result = await response.json().catch(() => ({}));
+
+        if (!response.ok || !result.customToken) {
+          throw new Error(result.error || "Invalid username or password.");
+        }
+
+        await signInWithCustomToken(auth, result.customToken);
+      }
 
       modal("authModal", false);
     }
 
   } catch (error) {
-    note("authNotice", error.message);
+    console.error("Authentication error:", error);
+    note("authNotice", error.message || "Authentication failed.");
   }
 };
 
