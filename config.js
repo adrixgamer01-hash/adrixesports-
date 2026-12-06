@@ -1,3 +1,15 @@
-// Add your Supabase Project URL, anon/public key and official UPI ID here.
-// Never put the Supabase service_role key in this file.
-window.ADRIX_CONFIG={supabaseUrl:"https://jcpbddabzqgsvggvieof.supabase.co",supabaseAnonKey:"sb_publishable_A7BLxRdNkpRAm5CGFyvK4A_GO0tMvtN",upiId:"YOUR_OFFICIAL_UPI_ID"};
+// ADRIX ESPORTS - Firebase Configuration
+
+const firebaseConfig = {
+  apiKey: "AIzaSyCBuBeycG70ea6hSBLVypOCi6FlJld4jRI",
+  authDomain: "adrix-esports.firebaseapp.com",
+  projectId: "adrix-esports",
+  storageBucket: "adrix-esports.firebasestorage.app",
+  messagingSenderId: "24175562488",
+  appId: "1:24175562488:web:44d0f683422f435b9ff50d"
+};
+
+window.ADRIX_CONFIG = {
+  firebase: firebaseConfig,
+  upiId: ""
+};
