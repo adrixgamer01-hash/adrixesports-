@@ -729,7 +729,21 @@ $("authForm").onsubmit = async e => {
         await signInWithCustomToken(auth, result.customToken);
       }
 
+      // Immediately synchronize the signed-in UI for both email and username login.
+      me = auth.currentUser;
+      if (!me) {
+        throw new Error("Login could not be completed. Please try again.");
+      }
+
+      try {
+        await loadProfile();
+      } catch (profileError) {
+        console.error("Post-login profile loading:", profileError);
+      }
+
+      updateHeaderAuth();
       modal("authModal", false);
+      await account();
     }
 
   } catch (error) {
