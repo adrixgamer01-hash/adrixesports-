@@ -16,6 +16,8 @@ import {
   doc,
   getDoc,
   setDoc,
+  updateDoc,
+  deleteDoc,
   addDoc,
   collection,
   query,
@@ -298,107 +300,196 @@ async function admin() {
   }
 
   const root = $("adminPanel");
+  if (!root) return;
 
-  root.innerHTML = `
-    <h3>Create tournament</h3>
-
-    <form id="newTour">
-      <label>Tournament title<input id="tt" required></label>
-      <label>Description<input id="td"></label>
-
-      <label>Mode
-        <select id="tm">
-          <option>SQUAD</option>
-          <option>DUO</option>
-          <option>SOLO</option>
-        </select>
-      </label>
-
-      <label>Entry fee (₹; 0 = free)
-        <input id="tf" type="number" min="0" value="0">
-      </label>
-
-      <label>Prize pool<input id="tp"></label>
-      <label>Map<input id="tmap" value="Bermuda"></label>
-      <label>Slots<input id="ts" type="number" value="48"></label>
-
-      <label>Start time
-        <input id="tdate" type="datetime-local">
-      </label>
-
-      <button class="btn primary">PUBLISH TOURNAMENT</button>
-    </form>
-
-    <h3>Pending applications</h3>
-    <div id="pending">Loading...</div>
-  `;
-
-  $("newTour").onsubmit = async e => {
-    e.preventDefault();
-
-    try {
-      await addDoc(collection(db, "tournaments"), {
-        title: $("tt").value.trim(),
-        description: $("td").value.trim(),
-        mode: $("tm").value,
-        entry_fee: Number($("tf").value),
-        prize_pool: $("tp").value.trim(),
-        map_name: $("tmap").value.trim(),
-        slots: Number($("ts").value),
-        starts_at: $("tdate").value
-          ? new Date($("tdate").value).toISOString()
-          : null,
-        published: true,
-        created_by: me.uid,
-        created_at: serverTimestamp()
-      });
-
-      alert("Tournament published!");
-      loadTournaments();
-
-    } catch (error) {
-      alert(error.message);
-    }
-  };
+  root.innerHTML = '<h3>ADMIN DASHBOARD</h3><p class="muted">Loading secure admin data...</p>';
 
   try {
-    const q = query(
-      collection(db, "applications"),
-      where("status", "==", "pending")
-    );
+    const [tourSnap, appSnap, playerSnap, resultSnap] = await Promise.all([
+      getDocs(collection(db, "tournaments")),
+      getDocs(collection(db, "applications")),
+      getDocs(collection(db, "profiles")),
+      getDocs(collection(db, "results"))
+    ]);
 
-    const snap = await getDocs(q);
+    const tournaments = tourSnap.docs.map(d => ({ id: d.id, ...d.data() }));
+    const applications = appSnap.docs.map(d => ({ id: d.id, ...d.data() }));
+    const players = playerSnap.docs.map(d => ({ id: d.id, ...d.data() }));
+    const results = resultSnap.docs.map(d => ({ id: d.id, ...d.data() }));
+    const pending = applications.filter(a => a.status === "pending");
+    const payments = applications.filter(a => a.payment_status === "submitted");
 
-    $("pending").innerHTML = snap.empty
-      ? "No pending entries."
-      : snap.docs.map(d => {
-          const a = d.data();
+    root.innerHTML =
+      '<div class="admin-stats">' +
+        '<div class="admin-stat"><b>' + players.length + '</b><small>PLAYERS</small></div>' +
+        '<div class="admin-stat"><b>' + tournaments.length + '</b><small>TOURNAMENTS</small></div>' +
+        '<div class="admin-stat"><b>' + pending.length + '</b><small>PENDING ENTRIES</small></div>' +
+        '<div class="admin-stat"><b>' + payments.length + '</b><small>PAYMENTS TO VERIFY</small></div>' +
+      '</div>' +
 
-          return `
-            <article class="tour">
-              <b>${safe(a.squad_name)}</b>
-              <p>
-                ${safe(a.username || "Player")}
-                · ${safe(a.tournament_title || "Tournament")}
-                · ${safe(a.payment_status)}
-                · UTR: ${safe(a.payment_ref || "—")}
-              </p>
-              <button class="btn primary" data-ok="${d.id}">APPROVE</button>
-              <button class="btn outline" data-no="${d.id}">REJECT</button>
-            </article>
-          `;
-        }).join("");
+      '<details class="admin-section" open><summary>CREATE TOURNAMENT</summary>' +
+      '<form id="newTour" class="admin-form">' +
+        '<label>Tournament title<input id="tt" maxlength="80" required></label>' +
+        '<label>Description<input id="td" maxlength="240"></label>' +
+        '<label>Mode<select id="tm"><option>SQUAD</option><option>DUO</option><option>SOLO</option></select></label>' +
+        '<label>Entry fee (₹; 0 = free)<input id="tf" type="number" min="0" max="100000" value="0" required></label>' +
+        '<label>Prize pool<input id="tp" maxlength="80"></label>' +
+        '<label>Map<input id="tmap" maxlength="40" value="Bermuda"></label>' +
+        '<label>Slots<input id="ts" type="number" min="1" max="1000" value="48" required></label>' +
+        '<label>Start time<input id="tdate" type="datetime-local"></label>' +
+        '<button class="btn primary" type="submit">PUBLISH TOURNAMENT</button>' +
+      '</form></details>' +
 
-    document.querySelectorAll("[data-ok]").forEach(b => {
-      b.onclick = () => decision(b.dataset.ok, "approved");
+      '<details class="admin-section" open><summary>APPLICATIONS & PAYMENT VERIFICATION (' + applications.length + ')</summary>' +
+      (applications.length ? applications.map(a =>
+        '<article class="admin-item"><div><b>' + safe(a.squad_name || "Squad") + '</b><p>' +
+        safe(a.username || "Player") + ' · ' + safe(a.tournament_title || "Tournament") +
+        '<br>Status: <b>' + safe(a.status || "pending") + '</b> · Payment: <b>' +
+        safe(a.payment_status || "unknown") + '</b><br>UTR: ' + safe(a.payment_ref || "—") +
+        '</p></div><div class="admin-actions">' +
+        (a.payment_status === "submitted" ? '<button class="btn primary" data-verify-payment="' + safe(a.id) + '">VERIFY PAYMENT</button>' : '') +
+        (a.status === "pending" ? '<button class="btn primary" data-approve="' + safe(a.id) + '">APPROVE ENTRY</button><button class="btn outline" data-reject="' + safe(a.id) + '">REJECT</button>' : '') +
+        '</div></article>'
+      ).join("") : '<p class="empty">No applications submitted yet.</p>') +
+      '</details>' +
+
+      '<details class="admin-section"><summary>TOURNAMENT MANAGEMENT (' + tournaments.length + ')</summary>' +
+      (tournaments.length ? tournaments.map(t =>
+        '<article class="admin-item"><div><b>' + safe(t.title || "Untitled") + '</b><p>' +
+        safe(t.mode || "SQUAD") + ' · ₹' + safe(t.entry_fee ?? 0) + ' · ' +
+        (t.published ? 'Published' : 'Hidden') + '</p></div><div class="admin-actions">' +
+        '<button class="btn outline" data-toggle-tour="' + safe(t.id) + '" data-published="' + String(!!t.published) + '">' +
+        (t.published ? 'UNPUBLISH' : 'PUBLISH') + '</button>' +
+        '<button class="btn outline" data-delete-tour="' + safe(t.id) + '">DELETE</button>' +
+        '</div></article>'
+      ).join("") : '<p class="empty">No tournaments created yet.</p>') +
+      '</details>' +
+
+      '<details class="admin-section"><summary>PLAYER DIRECTORY (' + players.length + ')</summary>' +
+      (players.length ? '<div class="tablewrap"><table><thead><tr><th>USERNAME</th><th>EMAIL</th><th>UID</th></tr></thead><tbody>' +
+        players.map(p => '<tr><td>' + safe(p.username || "—") + '</td><td>' + safe(p.email || "—") +
+        '</td><td><small>' + safe(p.id) + '</small></td></tr>').join("") +
+        '</tbody></table></div>' : '<p class="empty">No player profiles found.</p>') +
+      '</details>' +
+
+      '<details class="admin-section"><summary>PUBLISH MATCH RESULT</summary>' +
+      '<form id="resultForm" class="admin-form">' +
+        '<label>Tournament<input id="resultTournament" maxlength="80" required></label>' +
+        '<label>Player / Squad name<input id="resultPlayer" maxlength="60" required></label>' +
+        '<label>Username (optional)<input id="resultUsername" maxlength="24"></label>' +
+        '<label>Kills<input id="resultKills" type="number" min="0" max="1000" value="0" required></label>' +
+        '<label>Placement<input id="resultPlacement" type="number" min="1" max="12" value="1" required></label>' +
+        '<p class="muted">Points = kills + placement points. 1st: 12, 2nd: 9, 3rd: 8, 4th: 7, 5th: 6, 6th: 5, 7th: 4, 8th: 3, 9th: 2, 10th: 1, 11th/12th: 0.</p>' +
+        '<button class="btn primary" type="submit">PUBLISH RESULT</button>' +
+      '</form></details>' +
+
+      '<details class="admin-section"><summary>RECENT RESULTS (' + results.length + ')</summary>' +
+      (results.length ? results.slice(0, 30).map(r =>
+        '<article class="admin-item"><div><b>' + safe(r.player_name || "Player") + '</b><p>' +
+        safe(r.tournament_title || "Tournament") + ' · ' + safe(r.kills || 0) +
+        ' kills · Rank ' + safe(r.placement || "—") + ' · ' + safe(r.points || 0) + ' points</p></div></article>'
+      ).join("") : '<p class="empty">No results published yet.</p>') +
+      '</details>';
+
+    $("newTour").onsubmit = async e => {
+      e.preventDefault();
+      try {
+        const fee = Number($("tf").value);
+        const slots = Number($("ts").value);
+        if (!Number.isFinite(fee) || fee < 0 || !Number.isInteger(slots) || slots < 1) {
+          throw new Error("Enter a valid entry fee and slot count.");
+        }
+        await addDoc(collection(db, "tournaments"), {
+          title: $("tt").value.trim(),
+          description: $("td").value.trim(),
+          mode: $("tm").value,
+          entry_fee: fee,
+          prize_pool: $("tp").value.trim(),
+          map_name: $("tmap").value.trim(),
+          slots,
+          starts_at: $("tdate").value ? new Date($("tdate").value).toISOString() : null,
+          published: true,
+          created_by: me.uid,
+          created_at: serverTimestamp()
+        });
+        alert("Tournament published successfully.");
+        await loadTournaments();
+        await admin();
+      } catch (error) {
+        alert(error.message || "Could not publish tournament.");
+      }
+    };
+
+    $("resultForm").onsubmit = async e => {
+      e.preventDefault();
+      try {
+        const kills = Number($("resultKills").value);
+        const placement = Number($("resultPlacement").value);
+        const placementPoints = ({1:12,2:9,3:8,4:7,5:6,6:5,7:4,8:3,9:2,10:1})[placement] || 0;
+        await addDoc(collection(db, "results"), {
+          tournament_title: $("resultTournament").value.trim(),
+          player_name: $("resultPlayer").value.trim(),
+          username: $("resultUsername").value.trim(),
+          kills,
+          placement,
+          points: kills + placementPoints,
+          created_by: me.uid,
+          created_at: serverTimestamp()
+        });
+        alert("Result published. Leaderboard will update.");
+        await loadLeaderboard();
+        await admin();
+      } catch (error) {
+        alert(error.message || "Could not publish result.");
+      }
+    };
+
+    root.querySelectorAll("[data-verify-payment]").forEach(b => {
+      b.onclick = async () => {
+        if (!confirm("Confirm that this payment has been checked in your UPI/bank account?")) return;
+        try {
+          await updateDoc(doc(db, "applications", b.dataset.verifyPayment), {
+            payment_status: "verified",
+            payment_verified_by: me.uid,
+            payment_verified_at: serverTimestamp()
+          });
+          await admin();
+        } catch (error) { alert(error.message); }
+      };
     });
 
-    document.querySelectorAll("[data-no]").forEach(b => {
-      b.onclick = () => decision(b.dataset.no, "rejected");
+    root.querySelectorAll("[data-approve]").forEach(b => {
+      b.onclick = () => decision(b.dataset.approve, "approved");
+    });
+    root.querySelectorAll("[data-reject]").forEach(b => {
+      b.onclick = () => decision(b.dataset.reject, "rejected");
+    });
+
+    root.querySelectorAll("[data-toggle-tour]").forEach(b => {
+      b.onclick = async () => {
+        try {
+          await updateDoc(doc(db, "tournaments", b.dataset.toggleTour), {
+            published: b.dataset.published !== "true"
+          });
+          await loadTournaments();
+          await admin();
+        } catch (error) { alert(error.message); }
+      };
+    });
+
+    root.querySelectorAll("[data-delete-tour]").forEach(b => {
+      b.onclick = async () => {
+        if (!confirm("Delete this tournament? Existing applications/results will remain.")) return;
+        try {
+          await deleteDoc(doc(db, "tournaments", b.dataset.deleteTour));
+          await loadTournaments();
+          await admin();
+        } catch (error) { alert(error.message); }
+      };
     });
 
   } catch (error) {
-    $("pending").textContent = error.message;
+    root.innerHTML = '<p class="notice">Admin data could not load: ' + safe(error.message) + '</p>';
   }
 }
 
@@ -408,25 +499,24 @@ async function decision(id, status) {
   try {
     const ref = doc(db, "applications", id);
     const snap = await getDoc(ref);
-
     if (!snap.exists()) throw new Error("Application not found.");
 
     const current = snap.data();
+    if (status === "approved" && current.payment_status === "submitted") {
+      throw new Error("Verify the payment first, then approve this entry.");
+    }
 
-    await setDoc(ref, {
+    await updateDoc(ref, {
       status,
-      payment_status: status === "approved"
-        ? current.payment_status
-        : "rejected",
+      reviewed_by: me.uid,
       reviewed_at: serverTimestamp()
-    }, { merge: true });
+    });
 
-    alert("Application updated.");
+    alert("Application " + status + ".");
     await admin();
     await account();
-
   } catch (error) {
-    alert(error.message);
+    alert(error.message || "Could not update application.");
   }
 }
 
