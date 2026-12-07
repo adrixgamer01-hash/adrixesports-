@@ -504,7 +504,7 @@ async function decision(id, status) {
     if (!snap.exists()) throw new Error("Application not found.");
 
     const current = snap.data();
-    if (status === "approved" && current.payment_status === "submitted") {
+    if (status === "approved" && ["submitted", "rejected"].includes(current.payment_status)) {
       throw new Error("Verify the payment first, then approve this entry.");
     }
 
