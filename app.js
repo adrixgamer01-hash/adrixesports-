@@ -25,6 +25,7 @@ import {
   orderBy,
   limit,
   getDocs,
+  onSnapshot,
   runTransaction,
   serverTimestamp
 } from "https://www.gstatic.com/firebasejs/11.10.0/firebase-firestore.js";
@@ -38,6 +39,7 @@ let profile = null;
 let isAdmin = false;
 let isSignup = false;
 let selected = null;
+let chatUnsubscribe = null;
 
 const $ = id => document.getElementById(id);
 
@@ -520,6 +522,41 @@ async function decision(id, status) {
   }
 }
 
+
+function stopChat() {
+  if (chatUnsubscribe) chatUnsubscribe();
+  chatUnsubscribe = null;
+}
+
+function startChat() {
+  stopChat();
+  const list = $("chatMessages");
+  if (!list || !db) return;
+
+  if (!me) {
+    list.innerHTML = '<p class="empty">Log in to read and join the community chat.</p>';
+    $("chatForm")?.classList.add("hidden");
+    return;
+  }
+
+  $("chatForm")?.classList.remove("hidden");
+  chatUnsubscribe = onSnapshot(
+    query(collection(db, "chats", "global", "messages"), orderBy("created_at", "desc"), limit(50)),
+    snap => {
+      const messages = snap.docs.map(d => ({ id:d.id, ...d.data() })).reverse();
+      list.innerHTML = messages.length ? messages.map(m => {
+        const stamp = m.created_at?.toDate ? m.created_at.toDate().toLocaleString() : "";
+        return '<article class="chat-message"><b>' + safe(m.username || "Player") +
+          '</b><small>' + safe(stamp) + '</small><p>' + safe(m.text || "") + '</p></article>';
+      }).join("") : '<p class="empty">No messages yet. Start the conversation!</p>';
+      list.scrollTop = list.scrollHeight;
+    },
+    error => {
+      list.innerHTML = '<p class="notice">Chat unavailable: ' + safe(error.message) + '</p>';
+    }
+  );
+}
+
 async function start() {
   $("year").textContent = new Date().getFullYear();
 
@@ -543,6 +580,7 @@ async function start() {
       me = user;
       profile = null;
       isAdmin = false;
+      stopChat();
       updateHeaderAuth();
 
       if (me) {
@@ -554,6 +592,7 @@ async function start() {
       }
 
       await account();
+      startChat();
     });
 
   } catch (error) {
@@ -759,6 +798,28 @@ $("applyForm").onsubmit = async e => {
 $("copyUpi").onclick = () => {
   if (C.upiId) {
     navigator.clipboard?.writeText(C.upiId);
+  }
+};
+
+
+$("chatForm").onsubmit = async e => {
+  e.preventDefault();
+  if (!me) return note("chatNotice", "Please log in to send a message.");
+  const field = $("chatInput");
+  const message = field.value.trim();
+  if (!message) return;
+  if (message.length > 400) return note("chatNotice", "Message must be 400 characters or less.");
+  try {
+    await addDoc(collection(db, "chats", "global", "messages"), {
+      user_id: me.uid,
+      username: profile?.username || me.email || "Player",
+      text: message,
+      created_at: serverTimestamp()
+    });
+    field.value = "";
+    note("chatNotice", "");
+  } catch (error) {
+    note("chatNotice", error.message || "Could not send message.");
   }
 };
 
