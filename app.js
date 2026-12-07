@@ -61,6 +61,14 @@ function ready() {
   return !!(auth && db);
 }
 
+function updateHeaderAuth() {
+  const loggedIn = !!me;
+  $("loginOpen")?.classList.toggle("hidden", loggedIn);
+  $("signupOpen")?.classList.toggle("hidden", loggedIn);
+  $("profileLink")?.classList.toggle("hidden", !loggedIn);
+  $("headerLogout")?.classList.toggle("hidden", !loggedIn);
+}
+
 function authForm(signup) {
   isSignup = signup;
 
@@ -445,6 +453,7 @@ async function start() {
       me = user;
       profile = null;
       isAdmin = false;
+      updateHeaderAuth();
 
       if (me) {
         try {
@@ -476,6 +485,15 @@ document.addEventListener("click", e => {
 });
 
 $("switchAuth").onclick = () => authForm(!isSignup);
+
+$("headerLogout").onclick = async () => {
+  try {
+    await signOut(auth);
+    window.location.hash = "home";
+  } catch (error) {
+    alert(error.message || "Could not log out.");
+  }
+};
 
 $("menuBtn").onclick = () => {
   $("nav").classList.toggle("open");
