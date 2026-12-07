@@ -812,7 +812,7 @@ $("chatForm").onsubmit = async e => {
   try {
     await addDoc(collection(db, "chats", "global", "messages"), {
       user_id: me.uid,
-      username: profile?.username || me.email || "Player",
+      username: profile?.username || "Player",
       text: message,
       created_at: serverTimestamp()
     });
