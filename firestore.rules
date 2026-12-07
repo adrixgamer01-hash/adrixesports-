@@ -1,0 +1,96 @@
+rules_version = '2';
+
+service cloud.firestore {
+  match /databases/{database}/documents {
+
+    function signedIn() {
+      return request.auth != null;
+    }
+
+    function isAdmin() {
+      return signedIn() && request.auth.token.admin == true;
+    }
+
+    function validApplication() {
+      let tournament = get(/databases/$(database)/documents/tournaments/$(request.resource.data.tournament_id)).data;
+      return tournament.published == true
+        && request.resource.data.keys().hasAll([
+          'tournament_id', 'tournament_title', 'user_id', 'username',
+          'squad_name', 'payment_ref', 'payment_status', 'status', 'created_at'
+        ])
+        && request.resource.data.keys().hasOnly([
+          'tournament_id', 'tournament_title', 'user_id', 'username',
+          'squad_name', 'payment_ref', 'payment_status', 'status', 'created_at'
+        ])
+        && request.resource.data.tournament_id is string
+        && request.resource.data.tournament_title is string
+        && request.resource.data.username is string
+        && request.resource.data.squad_name is string
+        && request.resource.data.squad_name.size() > 0
+        && request.resource.data.squad_name.size() <= 40
+        && request.resource.data.payment_ref == null
+          ? tournament.entry_fee == 0
+            && request.resource.data.payment_status == 'not_required'
+          : tournament.entry_fee > 0
+            && request.resource.data.payment_ref is string
+            && request.resource.data.payment_ref.size() > 0
+            && request.resource.data.payment_ref.size() <= 80
+            && request.resource.data.payment_status == 'submitted';
+    }
+
+    match /profiles/{uid} {
+      allow read: if signedIn() && (request.auth.uid == uid || isAdmin());
+
+      allow create: if signedIn()
+        && request.auth.uid == uid
+        && request.resource.data.keys().hasOnly(['username', 'email', 'created_at'])
+        && request.resource.data.keys().hasAll(['username', 'email', 'created_at']);
+
+      allow update: if signedIn()
+        && request.auth.uid == uid
+        && !request.resource.data.diff(resource.data).affectedKeys().hasAny(['role', 'admin']);
+
+      allow delete: if isAdmin();
+    }
+
+    match /usernames/{username} {
+      allow read: if true;
+      allow create: if signedIn()
+        && request.resource.data.uid == request.auth.uid
+        && request.resource.data.keys().hasOnly(['uid']);
+      allow update, delete: if false;
+    }
+
+    match /tournaments/{id} {
+      allow read: if resource.data.published == true || isAdmin();
+      allow create, update, delete: if isAdmin();
+    }
+
+    match /applications/{id} {
+      allow create: if signedIn()
+        && request.resource.data.user_id == request.auth.uid
+        && request.resource.data.status == 'pending'
+        && validApplication();
+
+      allow read: if signedIn()
+        && (resource.data.user_id == request.auth.uid || isAdmin());
+
+      allow update: if isAdmin()
+        && request.resource.data.diff(resource.data).affectedKeys().hasOnly([
+          'status', 'payment_status', 'reviewed_by', 'reviewed_at',
+          'payment_verified_by', 'payment_verified_at'
+        ])
+        && (!request.resource.data.keys().hasAny(['status'])
+          || request.resource.data.status in ['pending', 'approved', 'rejected'])
+        && (!request.resource.data.keys().hasAny(['payment_status'])
+          || request.resource.data.payment_status in ['submitted', 'verified', 'rejected', 'not_required']);
+
+      allow delete: if isAdmin();
+    }
+
+    match /results/{id} {
+      allow read: if true;
+      allow create, update, delete: if isAdmin();
+    }
+  }
+}
