@@ -28,14 +28,14 @@ service cloud.firestore {
         && request.resource.data.squad_name is string
         && request.resource.data.squad_name.size() > 0
         && request.resource.data.squad_name.size() <= 40
-        && request.resource.data.payment_ref == null
+        && (request.resource.data.payment_ref == null
           ? tournament.entry_fee == 0
             && request.resource.data.payment_status == 'not_required'
           : tournament.entry_fee > 0
             && request.resource.data.payment_ref is string
             && request.resource.data.payment_ref.size() > 0
             && request.resource.data.payment_ref.size() <= 80
-            && request.resource.data.payment_status == 'submitted';
+            && request.resource.data.payment_status == 'submitted');
     }
 
     match /profiles/{uid} {
